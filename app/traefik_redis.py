@@ -11,6 +11,7 @@ except ImportError:
     aioredis = None
 
 from .config import settings
+from .security import redact_url_credentials
 
 
 class TraefikProviderError(Exception):
@@ -63,7 +64,7 @@ class TraefikRedisProvider:
             )
             await self._redis.ping()
             self._connected = True
-            print(f"[TraefikRedis] Connected to {self.redis_url}")
+            print(f"[TraefikRedis] Connected to {redact_url_credentials(self.redis_url)}")
             await self.bootstrap_permanent_keys()
             return True
         except Exception as exc:

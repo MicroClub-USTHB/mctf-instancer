@@ -143,6 +143,20 @@ TEAM_MODE=auto                     # "auto", "enabled", or "disabled"
 
 > **Full configuration reference:** [docs/DOCUMENTATION.md](./docs/DOCUMENTATION.md#configuration) — 40+ environment variables documented.
 
+### 🔒 Minimum Viable Secure Configuration
+
+To ensure a secure deployment during competition, the instancer performs fail-fast startup validation (`validate_settings()`). In production mode (`DEBUG=false`), the server refuses to boot if mandatory secrets are missing, too short, or set to insecure defaults.
+
+| Variable | Required? | Recommended Production Setting | Description |
+|---|---|---|---|
+| `ADMIN_KEY` | **Mandatory** | `openssl rand -hex 32` (>= 16 chars) | Secret authentication key for admin control plane (`X-Admin-Key` header). Verified in constant time. |
+| `AUTH_MODE` | **Mandatory** | `ctfd` | Authentication provider (`ctfd` or `none`). |
+| `CTFD_URL` | If `ctfd` | `https://ctf.example.com` | Base URL of CTFd competition platform. |
+| `CTFD_API_KEY` | If `ctfd` | Real admin token | CTFd Admin API token for validating users, teams, and dynamic flags. |
+| `METRICS_SECRET` | Optional | `openssl rand -hex 32` | Bearer token protecting Prometheus `/metrics` scraping endpoint. |
+| `ADMIN_PATH` | Optional | `admin-<hex>` (default `admin`) | Obscured URL path segment for admin SPA frontend. |
+| `DEBUG` | **Mandatory** | `false` | Disables debug mode and enforces strict production security checks. |
+
 ---
 
 ## 📁 Challenge Structure
