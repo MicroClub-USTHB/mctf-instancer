@@ -10,52 +10,37 @@ from collections import defaultdict
 from pathlib import Path
 from contextlib import asynccontextmanager
 from typing import Optional, List, Dict, Any
-from fastapi import FastAPI, Depends, HTTPException, Header, Request, UploadFile, File, Form
+from fastapi import FastAPI, Depends, HTTPException, Header, Request, UploadFile, File
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
+from starlette.middleware.base import BaseHTTPMiddleware
+from starlette.responses import Response
 
 from .config import settings, Settings
-from .models import (
-    SpawnRequest,
-    Instance,
-    PublicInstance,
-    PublicInstanceListResponse,
-    PublicSpawnResponse,
-)
+from .models import Instance
 from .auth import init_auth, init_team_mode, is_team_mode, ctfd_auth
 from .websocket import get_ws_manager
 from .logger import get_event_logger, init_event_logger, EventType
 from .discord_webhook import get_discord_notifier
 from .flag_manager import get_flag_manager
 from .forensics import get_forensics_manager
+from .monitoring import get_monitoring_manager
 from .database.connection import init_database, close_database
 from .distributed_lock import init_lock_manager, close_lock_manager
 from .traefik_redis import init_traefik_provider, close_traefik_provider
 from .runtime import port_manager, docker_manager, STATIC_DIR
-from .request_utils import (
-    get_client_ip,
-    check_user_rate_limit,
-    USER_RATE_LIMIT,
-)
-from .metrics_state import (
-    record_runtime_operation as _record_runtime_operation,
-    spawn_started as _spawn_started,
-    spawn_finished as _spawn_finished,
-)
+from .request_utils import get_client_ip
+from .metrics_state import record_runtime_operation as _record_runtime_operation
 from .routers.system import router as system_router
 from .routers.instances import router as instances_router
 from .routers.challenges import router as challenges_router
 from .routers.me import router as me_router
 from .routers.metrics import router as metrics_router
 from .routers.ws import router as ws_router
-from .presenters import to_public_instance as _to_public_instance
 from .sanitizers import (
     build_settings_audit_details as _build_settings_audit_details,
     classify_operation_failure_reason as _classify_operation_failure_reason,
-    classify_spawn_failure_reason as _classify_spawn_failure_reason,
-    is_sensitive_setting_key as _is_sensitive_setting_key,
-    sanitize_user_error_message as _sanitize_user_error_message,
 )
 
 
@@ -145,7 +130,7 @@ async def _auto_check_submissions():
             if len(flag_manager.flag_lookup) == 0:
                 continue
             
-            print(f"[AutoCheck] Running automatic submission check...")
+            print("[AutoCheck] Running automatic submission check...")
             new_suspicious = await flag_manager.check_submissions()
             
             if new_suspicious:
@@ -153,7 +138,7 @@ async def _auto_check_submissions():
                 for sus in new_suspicious:
                     print(f"[AutoCheck] ⚠️ {sus.submitter_username} submitted flag of {sus.flag_owner_username}")
             else:
-                print(f"[AutoCheck] No new suspicious submissions found")
+                print("[AutoCheck] No new suspicious submissions found")
                 
         except asyncio.CancelledError:
             print("[AutoCheck] Submission checker stopped")
@@ -294,9 +279,6 @@ app.add_middleware(
 
 
 # Security headers middleware
-from starlette.middleware.base import BaseHTTPMiddleware
-from starlette.responses import Response
-
 class SecurityHeadersMiddleware(BaseHTTPMiddleware):
     """Add security headers to all responses."""
     
@@ -340,7 +322,6 @@ app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
 async def _ws_lifecycle_hook(event: str, instance: "Instance", **extra: Any) -> None:
     """Forward lifecycle events to WebSocket clients."""
-    from .models import Instance as InstanceModel
 
     wsm = get_ws_manager()
     instance_data = instance.model_dump()
@@ -910,9 +891,6 @@ async def admin_delete_flag(
     if flag_id not in flag_mgr.flag_mappings:
         raise HTTPException(status_code=404, detail="Flag not found")
     
-    # Get mapping info before deletion
-    mapping = flag_mgr.flag_mappings[flag_id]
-
     # Try to delete from CTFd (but continue even if it fails)
     ctfd_deleted = await flag_mgr.delete_flag(flag_id)
 
@@ -1270,8 +1248,6 @@ async def admin_forensics_cleanup(_: bool = Depends(verify_admin_key)):
 # Monitoring API (Resource Metrics)
 # =============================================================================
 
-from .monitoring import get_monitoring_manager
-
 
 @app.get("/admin/api/monitoring/system")
 async def admin_monitoring_system(_: bool = Depends(verify_admin_key)):
@@ -1454,7 +1430,7 @@ async def admin_list_challenges(_: bool = Depends(verify_admin_key)):
                                 config_id = cfg.get('id')
                                 if config_id in loaded_ids:
                                     is_loaded = True
-                    except:
+                    except Exception:
                         pass
                 
                 # Determine if this challenge disables dynamic flags
@@ -2097,7 +2073,7 @@ async def admin_reset_setting(
     """Reset a setting to its default (remove DB override)."""
     from .database.connection import get_async_session
     from .database.models import WhaleySettings as WhaleySettingsModel
-    from sqlalchemy import select, delete
+    from sqlalchemy import delete
     
     if key not in EDITABLE_SETTINGS:
         raise HTTPException(status_code=400, detail="Unknown setting")
